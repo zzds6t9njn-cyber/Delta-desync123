@@ -1,0 +1,237 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+
+local desyncActive = false
+local invisSeat = nil
+local invisWeld = nil
+local savedCFrame = nil
+local hiddenPos = nil
+local desyncLoop = nil
+
+local function getRoot(char)
+    return char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
+end
+
+local function getTorso(char)
+    return char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
+end
+
+local function getHiddenPos(root)
+    local pos = root and root.Position or Vector3.new(0, 100, 0)
+    return Vector3.new(pos.X, pos.Y + 50000, pos.Z)
+end
+
+local function setCharacterTransparency(char, trans)
+    for _, part in pairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            pcall(function() part.Transparency = trans end)
+        end
+    end
+end
+
+local function enableDesync()
+    local char = LocalPlayer.Character
+    if not char then return false end
+    local root = getRoot(char)
+    local torso = getTorso(char)
+    if not root or not torso then return false end
+
+    savedCFrame = root.CFrame
+    hiddenPos = getHiddenPos(root)
+
+    char:MoveTo(hiddenPos)
+    task.wait()
+
+    invisSeat = Instance.new("Seat")
+    invisSeat.Name = "DesyncSeat_" .. math.random(10000, 99999)
+    invisSeat.Anchored = false
+    invisSeat.CanCollide = false
+    invisSeat.Transparency = 1
+    invisSeat.Size = Vector3.new(2, 1, 1)
+    invisSeat.Position = hiddenPos
+    invisSeat.Parent = workspace
+
+    invisWeld = Instance.new("Weld")
+    invisWeld.Name = "DesyncWeld"
+    invisWeld.Part0 = invisSeat
+    invisWeld.Part1 = torso
+    invisWeld.Parent = invisSeat
+
+    task.wait()
+    invisSeat.CFrame = savedCFrame
+
+    setCharacterTransparency(char, 0.5)
+
+    desyncLoop = RunService.Heartbeat:Connect(function()
+        if not desyncActive then return end
+        if invisSeat and invisSeat.Parent then
+            local c = LocalPlayer.Character
+            if c then
+                for _, part in pairs(c:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        if part.Transparency < 0.45 then
+                            pcall(function() part.Transparency = 0.5 end)
+                        end
+                    end
+                end
+            end
+        end
+    end)
+
+    desyncActive = true
+    return true
+end
+
+local function disableDesync()
+    local char = LocalPlayer.Character
+    local currentVisualPos = nil
+    if char then
+        local root = getRoot(char)
+        if root then
+            currentVisualPos = root.CFrame
+        end
+    end
+
+    if desyncLoop then
+        desyncLoop:Disconnect()
+        desyncLoop = nil
+    end
+
+    if invisSeat and invisSeat.Parent then
+        invisSeat:Destroy()
+    end
+    invisSeat = nil
+    invisWeld = nil
+
+    if char then
+        setCharacterTransparency(char, 0)
+    end
+
+    if currentVisualPos and char then
+        task.wait(0.1)
+        pcall(function()
+            char:PivotTo(currentVisualPos)
+        end)
+        pcall(function()
+            char:MoveTo(currentVisualPos.Position)
+        end)
+    end
+
+    desyncActive = false
+    savedCFrame = nil
+end
+
+local function toggle()
+    if not desyncActive then
+        enableDesync()
+    else
+        disableDesync()
+    end
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "SeatWeldDesync"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = game:GetService("CoreGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 180, 0, 100)
+frame.Position = UDim2.new(0, 10, 0, 10)
+frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+frame.BackgroundTransparency = 0.5
+frame.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 35)
+title.Position = UDim2.new(0, 0, 0, 5)
+title.Text = "seat welding desync"
+title.TextColor3 = Color3.fromRGB(200, 200, 200)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.Parent = frame
+
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.new(0, 80, 0, 35)
+btn.Position = UDim2.new(0.5, -40, 0, 50)
+btn.Text = "TOGGLE"
+btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+btn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
+btn.Font = Enum.Font.GothamBold
+btn.TextSize = 14
+btn.Parent = frame
+
+local btnCorner = Instance.new("UICorner")
+btnCorner.CornerRadius = UDim.new(0, 8)
+btnCorner.Parent = btn
+
+btn.MouseButton1Click:Connect(toggle)
+
+local dragging = false
+local dragStart = nil
+local frameStart = nil
+
+frame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        frameStart = frame.Position
+    end
+end)
+
+frame.InputEnded:Connect(function()
+    dragging = false
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging then
+        local delta = input.Position - dragStart
+        frame.Position = UDim2.new(frameStart.X.Scale, frameStart.X.Offset + delta.X, frameStart.Y.Scale, frameStart.Y.Offset + delta.Y)
+    end
+end)
+
+LocalPlayer.CharacterAdded:Connect(function()
+    if desyncActive then
+        desyncActive = false
+        if desyncLoop then desyncLoop:Disconnect() end
+        if invisSeat then invisSeat:Destroy() end
+        invisSeat = nil
+        invisWeld = nil
+    end
+end)
+
+task.spawn(function()
+    while task.wait(0.5) do
+        if desyncActive and (not invisSeat or not invisSeat.Parent) then
+            local char = LocalPlayer.Character
+            if not char then continue end
+            local root = getRoot(char)
+            local torso = getTorso(char)
+            if not root or not torso then continue end
+
+            invisSeat = Instance.new("Seat")
+            invisSeat.Name = "DesyncSeat_" .. math.random(10000, 99999)
+            invisSeat.Anchored = false
+            invisSeat.CanCollide = false
+            invisSeat.Transparency = 1
+            invisSeat.Size = Vector3.new(2, 1, 1)
+            invisSeat.Position = hiddenPos or Vector3.new(0, 50000, 0)
+            invisSeat.Parent = workspace
+
+            invisWeld = Instance.new("Weld")
+            invisWeld.Name = "DesyncWeld"
+            invisWeld.Part0 = invisSeat
+            invisWeld.Part1 = torso
+            invisWeld.Parent = invisSeat
+
+            task.wait()
+            invisSeat.CFrame = root.CFrame
+        end
+    end
+end)
